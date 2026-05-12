@@ -1,0 +1,1176 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JS Event Flow Visualizer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #0d0f14;
+  --surface: #161920;
+  --surface2: #1d2128;
+  --border: #2a2f3a;
+  --border2: #353c4a;
+  --text: #e8eaf0;
+  --muted: #6b7385;
+  --accent: #7c6af7;
+  --accent2: #5e9ef5;
+  --capture: #f5a623;
+  --target: #4ecdc4;
+  --bubble: #f74f7a;
+  --stop: #ff6b35;
+  --once: #a8e063;
+  --passive: #c084fc;
+  --log-bg: #0a0c10;
+  --radius: 12px;
+  --mono: 'JetBrains Mono', monospace;
+  --sans: 'Syne', sans-serif;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ── Header ─────────────────────────────────────────── */
+header {
+  padding: 20px 32px 16px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.logo { display: flex; align-items: baseline; gap: 10px; }
+.logo h1 { font-size: 18px; font-weight: 800; letter-spacing: -0.5px; }
+.logo span { font-family: var(--mono); font-size: 11px; color: var(--muted); background: var(--surface2); padding: 2px 8px; border-radius: 4px; border: 1px solid var(--border); }
+.event-types { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.event-select {
+  background: var(--surface2);
+  border: 1px solid var(--border2);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.event-select:focus { outline: 2px solid var(--accent); }
+
+/* ── Main layout ─────────────────────────────────────── */
+main {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr 360px;
+  grid-template-rows: auto 1fr;
+  gap: 0;
+  overflow: hidden;
+}
+@media(max-width: 900px) {
+  main { grid-template-columns: 1fr; }
+}
+
+/* ── Controls bar ────────────────────────────────────── */
+.controls {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 14px 32px;
+  border-bottom: 1px solid var(--border);
+  align-items: center;
+}
+.ctrl-group { display: flex; gap: 6px; align-items: center; }
+.ctrl-label { font-family: var(--mono); font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; padding-right: 4px; }
+.sep { width: 1px; height: 24px; background: var(--border); margin: 0 6px; }
+
+.btn {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 500;
+  padding: 6px 14px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.btn:hover { filter: brightness(1.1); }
+.btn:active { transform: scale(0.97); }
+.btn.off {
+  background: var(--surface2);
+  border-color: var(--border2);
+  color: var(--muted);
+}
+.btn.on-capture { background: rgba(245,166,35,0.15); border-color: var(--capture); color: var(--capture); }
+.btn.on-bubble  { background: rgba(247,79,122,0.15); border-color: var(--bubble); color: var(--bubble); }
+.btn.on-stop    { background: rgba(255,107,53,0.15); border-color: var(--stop); color: var(--stop); }
+.btn.on-once    { background: rgba(168,224,99,0.15); border-color: var(--once); color: var(--once); }
+.btn.on-passive { background: rgba(192,132,252,0.15); border-color: var(--passive); color: var(--passive); }
+.btn.on-prevent { background: rgba(124,106,247,0.15); border-color: var(--accent); color: var(--accent); }
+
+.btn-clear {
+  background: transparent;
+  border: 1px solid var(--border2);
+  color: var(--muted);
+  margin-left: auto;
+}
+.btn-clear:hover { color: var(--text); border-color: var(--border2); }
+
+.dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; }
+
+/* ── Canvas area ─────────────────────────────────────── */
+.canvas-area {
+  padding: 32px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  overflow: auto;
+  border-right: 1px solid var(--border);
+}
+.canvas-label {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 1.5px;
+  margin-bottom: 24px;
+  align-self: flex-start;
+}
+
+/* ── DOM tree (nested boxes) ─────────────────────────── */
+.dom-tree {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+  width: 100%;
+  max-width: 500px;
+}
+
+.dom-node {
+  position: relative;
+  width: 100%;
+  border-radius: var(--radius);
+  border: 1.5px solid var(--border);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  background: var(--surface);
+  transition: border-color 0.2s, background 0.2s, box-shadow 0.2s;
+  cursor: pointer;
+  user-select: none;
+}
+.dom-node:hover { border-color: var(--border2); background: var(--surface2); }
+
+.dom-node.active-capture {
+  border-color: var(--capture) !important;
+  background: rgba(245,166,35,0.07) !important;
+  box-shadow: 0 0 0 2px rgba(245,166,35,0.2);
+}
+.dom-node.active-target {
+  border-color: var(--target) !important;
+  background: rgba(78,205,196,0.07) !important;
+  box-shadow: 0 0 0 2px rgba(78,205,196,0.25);
+}
+.dom-node.active-bubble {
+  border-color: var(--bubble) !important;
+  background: rgba(247,79,122,0.07) !important;
+  box-shadow: 0 0 0 2px rgba(247,79,122,0.2);
+}
+.dom-node.flash {
+  animation: flashNode 0.4s ease forwards;
+}
+@keyframes flashNode {
+  0% { filter: brightness(1.4); }
+  100% { filter: brightness(1); }
+}
+
+.node-tag {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  pointer-events: none;
+}
+.node-phase-badge {
+  font-size: 9px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  display: none;
+  font-weight: 500;
+  letter-spacing: 0.5px;
+}
+.dom-node.active-capture .node-phase-badge { display: inline; background: var(--capture); color: #000; }
+.dom-node.active-target  .node-phase-badge { display: inline; background: var(--target); color: #000; }
+.dom-node.active-bubble  .node-phase-badge { display: inline; background: var(--bubble); color: #fff; }
+
+.node-listeners {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  pointer-events: none;
+}
+.listener-tag {
+  font-family: var(--mono);
+  font-size: 9px;
+  padding: 2px 7px;
+  border-radius: 3px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.lt-capture { background: rgba(245,166,35,0.15); color: var(--capture); border: 1px solid rgba(245,166,35,0.3); }
+.lt-bubble  { background: rgba(247,79,122,0.15); color: var(--bubble); border: 1px solid rgba(247,79,122,0.3); }
+.lt-once    { background: rgba(168,224,99,0.15); color: var(--once); border: 1px solid rgba(168,224,99,0.3); }
+.lt-passive { background: rgba(192,132,252,0.15); color: var(--passive); border: 1px solid rgba(192,132,252,0.3); }
+
+/* Inner DOM children containers */
+.dom-children {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+#n-window  { background: rgba(255,255,255,0.02); }
+#n-document{ padding-left: 28px; background: rgba(255,255,255,0.02); }
+#n-html    { padding-left: 42px; background: rgba(255,255,255,0.02); }
+#n-body    { padding-left: 56px; }
+#n-div     { padding-left: 70px; }
+#n-button  { padding-left: 84px; background: rgba(124,106,247,0.06); }
+
+.arrow-path {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+  position: absolute;
+}
+
+/* Flow arrows overlay */
+.flow-overlay {
+  position: absolute;
+  top: 0; left: 0; right: 0; bottom: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+/* ── Legend ──────────────────────────────────────────── */
+.legend {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-top: 24px;
+  align-self: flex-start;
+}
+.legend-item { display: flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 10px; color: var(--muted); }
+.legend-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+
+/* ── Log panel ───────────────────────────────────────── */
+.log-panel {
+  display: flex;
+  flex-direction: column;
+  background: var(--log-bg);
+  overflow: hidden;
+}
+.log-header {
+  padding: 14px 20px 10px;
+  border-bottom: 1px solid var(--border);
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 1.5px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.log-count { background: var(--surface2); border-radius: 4px; padding: 1px 7px; border: 1px solid var(--border); font-size: 10px; color: var(--muted); }
+.log-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px 0;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+.log-entry {
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 7px 20px;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  border-bottom: 1px solid transparent;
+  transition: background 0.1s;
+  animation: slideIn 0.2s ease forwards;
+}
+@keyframes slideIn {
+  from { opacity: 0; transform: translateX(10px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+.log-entry:hover { background: var(--surface); }
+.log-num { color: var(--muted); min-width: 22px; text-align: right; flex-shrink: 0; font-size: 10px; padding-top: 1px; }
+.log-content { flex: 1; }
+.log-phase {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+.lp-capture { background: rgba(245,166,35,0.2); color: var(--capture); }
+.lp-target  { background: rgba(78,205,196,0.2); color: var(--target); }
+.lp-bubble  { background: rgba(247,79,122,0.2); color: var(--bubble); }
+.log-node { color: var(--text); }
+.log-detail { color: var(--muted); font-size: 10px; margin-top: 2px; }
+.log-stop { color: var(--stop); font-size: 10px; margin-top: 2px; }
+.log-once { color: var(--once); font-size: 10px; margin-top: 2px; }
+.log-empty { text-align: center; padding: 40px 20px; color: var(--muted); font-family: var(--mono); font-size: 11px; line-height: 1.8; }
+
+/* ── Tab bar ─────────────────────────────────────────── */
+.panel-tabs {
+  display: flex;
+  border-bottom: 1px solid var(--border);
+  background: var(--log-bg);
+}
+.panel-tab {
+  font-family: var(--mono);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  padding: 10px 18px;
+  cursor: pointer;
+  color: var(--muted);
+  border-bottom: 2px solid transparent;
+  background: none;
+  border-top: none;
+  border-left: none;
+  border-right: none;
+  transition: color 0.15s, border-color 0.15s;
+  white-space: nowrap;
+}
+.panel-tab:hover { color: var(--text); }
+.panel-tab.active { color: var(--text); border-bottom-color: var(--accent); }
+
+/* ── Code view ───────────────────────────────────────── */
+.code-view {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px;
+  display: none;
+  flex-direction: column;
+  gap: 14px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+.code-view.visible { display: flex; }
+.code-block {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.code-block-header {
+  padding: 7px 14px;
+  font-family: var(--mono);
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border);
+}
+.code-block-header .cb-label { color: var(--muted); }
+.code-block-header .cb-badge {
+  font-size: 9px;
+  padding: 1px 7px;
+  border-radius: 3px;
+  font-weight: 600;
+}
+.code-block pre {
+  margin: 0;
+  padding: 12px 14px;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.75;
+  overflow-x: auto;
+  white-space: pre;
+  color: var(--text);
+}
+/* syntax colours */
+.tk   { color: #7c6af7; } /* keyword / option key */
+.ts2  { color: #4ecdc4; } /* string */
+.tc   { color: #6b7385; } /* comment */
+.tf   { color: #5e9ef5; } /* function name */
+.tbo  { color: #f5a623; } /* boolean / true */
+.tbf  { color: #f74f7a; } /* false / off */
+.tst  { color: #ff6b35; } /* stop color */
+.ton  { color: #a8e063; } /* once color */
+.tpa  { color: #c084fc; } /* passive color */
+.tpr  { color: #7c6af7; } /* prevent color */
+.tdim { color: #444c5e; } /* dimmed/inactive */
+
+/* ── Info panel ──────────────────────────────────────── */
+.info-panel {
+  border-top: 1px solid var(--border);
+  padding: 14px 20px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--muted);
+}
+.info-panel strong { color: var(--text); font-weight: 600; }
+.info-panel code { font-family: var(--mono); font-size: 10px; background: var(--surface2); padding: 1px 5px; border-radius: 3px; color: var(--accent); }
+
+/* ── Speed control ───────────────────────────────────── */
+.speed-ctrl { display: flex; align-items: center; gap: 8px; }
+.speed-ctrl input[type=range] {
+  width: 80px;
+  accent-color: var(--accent);
+}
+.speed-val { font-family: var(--mono); font-size: 10px; color: var(--muted); min-width: 28px; }
+
+/* ── Tooltip ─────────────────────────────────────────── */
+.tooltip {
+  position: fixed;
+  background: var(--surface2);
+  border: 1px solid var(--border2);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s;
+  z-index: 1000;
+  max-width: 240px;
+  line-height: 1.6;
+}
+.tooltip.visible { opacity: 1; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <h1>Event Flow</h1>
+    <span>Visualizer</span>
+  </div>
+  <div class="event-types">
+    <span style="font-family:var(--mono);font-size:10px;color:var(--muted)">Event type:</span>
+    <select class="event-select" id="evt-type-select">
+      <option value="click">click</option>
+      <option value="mousedown">mousedown</option>
+      <option value="mouseup">mouseup</option>
+      <option value="dblclick">dblclick</option>
+      <option value="keydown">keydown</option>
+      <option value="focus">focus (no bubble)</option>
+      <option value="focusin">focusin (bubbles)</option>
+    </select>
+    <div class="speed-ctrl">
+      <span style="font-family:var(--mono);font-size:10px;color:var(--muted)">Speed:</span>
+      <input type="range" id="speed" min="100" max="1200" value="500" step="50">
+      <span class="speed-val" id="speed-val">500ms</span>
+    </div>
+  </div>
+</header>
+
+<main>
+  <div class="controls">
+    <span class="ctrl-label">Phase</span>
+    <div class="ctrl-group">
+      <button class="btn on-capture" id="toggle-capture" onclick="toggle('capture')">
+        <span class="dot" style="background:var(--capture)"></span> Capture
+      </button>
+      <button class="btn on-bubble" id="toggle-bubble" onclick="toggle('bubble')">
+        <span class="dot" style="background:var(--bubble)"></span> Bubble
+      </button>
+    </div>
+    <div class="sep"></div>
+    <span class="ctrl-label">Options</span>
+    <div class="ctrl-group">
+      <button class="btn off" id="toggle-stop" onclick="toggle('stop')">
+        <span class="dot" style="background:var(--stop)"></span> stopPropagation
+      </button>
+      <button class="btn off" id="toggle-stopImmediate" onclick="toggle('stopImmediate')">
+        <span class="dot" style="background:var(--stop)"></span> stopImmediatePropagation
+      </button>
+      <button class="btn off" id="toggle-once" onclick="toggle('once')">
+        <span class="dot" style="background:var(--once)"></span> once
+      </button>
+      <button class="btn off" id="toggle-passive" onclick="toggle('passive')">
+        <span class="dot" style="background:var(--passive)"></span> passive
+      </button>
+      <button class="btn off" id="toggle-prevent" onclick="toggle('prevent')">
+        <span class="dot" style="background:var(--accent)"></span> preventDefault
+      </button>
+    </div>
+    <button class="btn btn-clear" onclick="clearLog()">Clear log</button>
+  </div>
+
+  <div class="canvas-area">
+    <div class="canvas-label">DOM tree — click the button to fire event</div>
+    <div class="dom-tree">
+      <!-- Nested DOM representation -->
+      <div class="dom-node" id="n-window" data-node="window">
+        <div class="node-tag">
+          <span style="color:var(--accent2)">&lt;window&gt;</span>
+          <span class="node-phase-badge" id="badge-window">CAPTURE</span>
+        </div>
+        <div class="node-listeners" id="listeners-window"></div>
+        <div class="dom-children">
+
+          <div class="dom-node" id="n-document" data-node="document">
+            <div class="node-tag">
+              <span style="color:var(--accent2)">&lt;document&gt;</span>
+              <span class="node-phase-badge" id="badge-document"></span>
+            </div>
+            <div class="node-listeners" id="listeners-document"></div>
+            <div class="dom-children">
+
+              <div class="dom-node" id="n-html" data-node="html">
+                <div class="node-tag">
+                  <span style="color:var(--accent2)">&lt;html&gt;</span>
+                  <span class="node-phase-badge" id="badge-html"></span>
+                </div>
+                <div class="node-listeners" id="listeners-html"></div>
+                <div class="dom-children">
+
+                  <div class="dom-node" id="n-body" data-node="body">
+                    <div class="node-tag">
+                      <span style="color:var(--accent2)">&lt;body&gt;</span>
+                      <span class="node-phase-badge" id="badge-body"></span>
+                    </div>
+                    <div class="node-listeners" id="listeners-body"></div>
+                    <div class="dom-children">
+
+                      <div class="dom-node" id="n-div" data-node="div">
+                        <div class="node-tag">
+                          <span style="color:var(--accent2)">&lt;div <span style="color:var(--muted)">class="container"</span>&gt;</span>
+                          <span class="node-phase-badge" id="badge-div"></span>
+                        </div>
+                        <div class="node-listeners" id="listeners-div"></div>
+                        <div class="dom-children">
+
+                          <div class="dom-node" id="n-button" data-node="button" onclick="fireEvent()" style="cursor:pointer; border-color: var(--accent)">
+                            <div class="node-tag">
+                              <span style="color:var(--accent)">&lt;button&gt;</span>
+                              <span style="color:var(--muted);font-size:10px">← click me</span>
+                              <span class="node-phase-badge" id="badge-button"></span>
+                            </div>
+                            <div class="node-listeners" id="listeners-button"></div>
+                          </div>
+
+                        </div>
+                      </div>
+
+                    </div>
+                  </div>
+
+                </div>
+              </div>
+
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </div><!-- end dom-tree -->
+
+    <div class="legend">
+      <div class="legend-item"><div class="legend-dot" style="background:var(--capture)"></div> Capture phase (↓)</div>
+      <div class="legend-item"><div class="legend-dot" style="background:var(--target)"></div> Target phase</div>
+      <div class="legend-item"><div class="legend-dot" style="background:var(--bubble)"></div> Bubble phase (↑)</div>
+      <div class="legend-item"><div class="legend-dot" style="background:var(--stop)"></div> Propagation stopped</div>
+    </div>
+  </div><!-- end canvas-area -->
+
+  <div class="log-panel">
+    <!-- Tab bar -->
+    <div class="panel-tabs">
+      <button class="panel-tab active" id="tab-log" onclick="switchTab('log')">Event Log <span class="log-count" id="log-count" style="margin-left:6px">0</span></button>
+      <button class="panel-tab" id="tab-code" onclick="switchTab('code')">Code View</button>
+    </div>
+
+    <!-- Log tab -->
+    <div id="pane-log" style="display:flex;flex-direction:column;flex:1;overflow:hidden">
+      <div class="log-scroll" id="log-scroll">
+        <div class="log-empty" id="log-empty">
+          Click the &lt;button&gt; node<br>to fire an event and<br>watch the flow.
+        </div>
+      </div>
+      <div class="info-panel" id="info-panel">
+        <strong>How it works</strong><br>
+        Events travel in 3 phases: <code>capture</code> ↓ from window → target, then <code>target</code> phase, then <code>bubble</code> ↑ back up. Toggle options above to explore each feature.
+      </div>
+    </div>
+
+    <!-- Code tab -->
+    <div class="code-view" id="pane-code"></div>
+  </div>
+
+</main>
+
+<div class="tooltip" id="tooltip"></div>
+
+<script>
+const state = {
+  capture: true,
+  bubble: true,
+  stop: false,
+  stopImmediate: false,
+  once: false,
+  passive: false,
+  prevent: false,
+  animating: false,
+  logCount: 0,
+  onceUsed: false,
+};
+
+const nodes = ['window','document','html','body','div','button'];
+const eventType = () => document.getElementById('evt-type-select').value.split(' ')[0];
+const speed = () => parseInt(document.getElementById('speed').value);
+
+// ── Button state ──────────────────────────────────────────────
+function toggle(key) {
+  if (state.animating) return;
+  state[key] = !state[key];
+  if (key === 'stop' && state.stop) state.stopImmediate = false;
+  if (key === 'stopImmediate' && state.stopImmediate) state.stop = false;
+  if (key === 'once') state.onceUsed = false;
+  updateButtons();
+  updateListenerTags();
+  updateInfo();
+}
+
+function updateButtons() {
+  const map = {
+    capture: 'on-capture',
+    bubble: 'on-bubble',
+    stop: 'on-stop',
+    stopImmediate: 'on-stop',
+    once: 'on-once',
+    passive: 'on-passive',
+    prevent: 'on-prevent',
+  };
+  for (const [k, cls] of Object.entries(map)) {
+    const btn = document.getElementById('toggle-' + k);
+    if (!btn) continue;
+    btn.className = 'btn ' + (state[k] ? cls : 'off');
+  }
+}
+
+// ── Listener tags on DOM nodes ────────────────────────────────
+function updateListenerTags() {
+  for (const n of nodes) {
+    const el = document.getElementById('listeners-' + n);
+    el.innerHTML = '';
+    const tags = getListenerTags(n);
+    for (const t of tags) {
+      const span = document.createElement('span');
+      span.className = 'listener-tag ' + t.cls;
+      span.textContent = t.label;
+      el.appendChild(span);
+    }
+  }
+}
+
+function getListenerTags(n) {
+  const tags = [];
+  const isButton = n === 'button';
+  const evType = eventType();
+
+  // All nodes get listeners when features are on
+  if (state.capture) {
+    let label = 'capture';
+    if (state.once && isButton) label += '+once';
+    tags.push({ cls: 'lt-capture', label: `{capture}` });
+  }
+
+  const canBubble = !['focus', 'blur', 'mouseenter', 'mouseleave'].includes(evType);
+  if (state.bubble && canBubble) {
+    tags.push({ cls: 'lt-bubble', label: `{bubble}` });
+  }
+
+  if (state.once && isButton) {
+    tags.push({ cls: 'lt-once', label: `once` });
+  }
+  if (state.passive && isButton) {
+    tags.push({ cls: 'lt-passive', label: `passive` });
+  }
+  return tags;
+}
+
+// ── Event simulation ──────────────────────────────────────────
+async function fireEvent() {
+  if (state.animating) return;
+  if (state.once && state.onceUsed) {
+    addLog({ phase: 'target', node: 'button', msg: 'once — listener already removed, no call', type: 'once' });
+    return;
+  }
+  state.animating = true;
+  clearHighlights();
+
+  const evType = document.getElementById('evt-type-select').value.split(' ')[0];
+  const canBubble = !['focus', 'blur', 'mouseenter', 'mouseleave'].includes(evType);
+
+  const steps = [];
+  let stopped = false;
+
+  // ── Capture phase (window → button) ─────────────────────
+  if (state.capture) {
+    for (const n of nodes) {
+      if (n === 'button') continue; // target handled separately
+      steps.push({ node: n, phase: 'capture' });
+    }
+  }
+
+  // ── Target phase ─────────────────────────────────────────
+  steps.push({ node: 'button', phase: 'target' });
+
+  // ── Bubble phase (div → window) ───────────────────────────
+  if (state.bubble && canBubble) {
+    for (const n of [...nodes].reverse()) {
+      if (n === 'button') continue;
+      steps.push({ node: n, phase: 'bubble' });
+    }
+  }
+
+  // Animate steps
+  let stopAt = -1;
+  for (let i = 0; i < steps.length; i++) {
+    const s = steps[i];
+    await animateStep(s, i, steps.length);
+
+    const extra = [];
+
+    if (state.prevent && s.node === 'button') {
+      extra.push({ type: 'prevent', msg: 'preventDefault() called — default action blocked' });
+    }
+    if ((state.stop || state.stopImmediate) && s.node === 'button') {
+      stopped = true;
+      const label = state.stopImmediate ? 'stopImmediatePropagation()' : 'stopPropagation()';
+      extra.push({ type: 'stop', msg: `${label} — propagation halted` });
+    }
+    if (state.once && s.node === 'button') {
+      extra.push({ type: 'once', msg: 'once: listener auto-removed after first call' });
+      state.onceUsed = true;
+      updateListenerTags();
+    }
+
+    addLog({ ...s, extra });
+
+    if (stopped) {
+      // Flash stop on next node
+      if (i + 1 < steps.length) {
+        const nextNode = document.getElementById('n-' + steps[i+1].node);
+        if (nextNode) {
+          nextNode.style.opacity = '0.3';
+          setTimeout(() => { nextNode.style.opacity = ''; }, 800);
+        }
+      }
+      break;
+    }
+
+    await delay(speed() * 0.15);
+  }
+
+  await delay(speed() * 1.2);
+  clearHighlights();
+  state.animating = false;
+}
+
+function animateStep(s, idx, total) {
+  return new Promise(resolve => {
+    const el = document.getElementById('n-' + s.node);
+    const badge = document.getElementById('badge-' + s.node);
+    const cls = s.phase === 'capture' ? 'active-capture' : s.phase === 'target' ? 'active-target' : 'active-bubble';
+
+    nodes.forEach(n => {
+      document.getElementById('n-' + n).classList.remove('active-capture','active-target','active-bubble','flash');
+    });
+
+    el.classList.add(cls, 'flash');
+    badge.textContent = s.phase.toUpperCase();
+
+    // Scroll element into view smoothly
+    el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+    setTimeout(resolve, speed() * 0.85);
+  });
+}
+
+function clearHighlights() {
+  for (const n of nodes) {
+    const el = document.getElementById('n-' + n);
+    el.classList.remove('active-capture','active-target','active-bubble','flash');
+    const badge = document.getElementById('badge-' + n);
+    if (badge) badge.textContent = '';
+  }
+}
+
+function delay(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+// ── Log ───────────────────────────────────────────────────────
+function addLog(entry) {
+  const scroll = document.getElementById('log-scroll');
+  const empty = document.getElementById('log-empty');
+  if (empty) empty.remove();
+
+  state.logCount++;
+  document.getElementById('log-count').textContent = state.logCount;
+
+  const div = document.createElement('div');
+  div.className = 'log-entry';
+
+  const phaseCls = { capture: 'lp-capture', target: 'lp-target', bubble: 'lp-bubble' };
+  const phaseLabel = entry.phase.toUpperCase();
+  const evType = document.getElementById('evt-type-select').value.split(' ')[0];
+
+  let html = `<span class="log-num">${state.logCount}</span><div class="log-content">`;
+  html += `<span class="log-phase ${phaseCls[entry.phase]}">${phaseLabel}</span>`;
+  html += `<span class="log-node">&lt;${entry.node}&gt; — <span style="color:var(--muted)">${evType}</span></span>`;
+
+  if (entry.extra) {
+    for (const e of entry.extra) {
+      if (e.type === 'stop') html += `<div class="log-stop">⊘ ${e.msg}</div>`;
+      else if (e.type === 'once') html += `<div class="log-once">◎ ${e.msg}</div>`;
+      else if (e.type === 'prevent') html += `<div class="log-detail" style="color:var(--accent)">⊡ ${e.msg}</div>`;
+    }
+  }
+  if (entry.type === 'once') {
+    html += `<div class="log-once">◎ ${entry.msg}</div>`;
+  }
+  html += '</div>';
+  div.innerHTML = html;
+  scroll.appendChild(div);
+  scroll.scrollTop = scroll.scrollHeight;
+}
+
+function clearLog() {
+  const scroll = document.getElementById('log-scroll');
+  scroll.innerHTML = '<div class="log-empty" id="log-empty">Click the &lt;button&gt; node<br>to fire an event and<br>watch the flow.</div>';
+  state.logCount = 0;
+  state.onceUsed = false;
+  document.getElementById('log-count').textContent = '0';
+  updateListenerTags();
+}
+
+// ── Info panel context ────────────────────────────────────────
+const infoMap = {
+  capture: '<strong>Capture</strong> — listeners registered with <code>{ capture: true }</code> fire top-down (window → target). Useful to intercept events before they reach the target.',
+  bubble: '<strong>Bubble</strong> — events propagate back up the DOM (target → window) after the target phase. Most DOM events bubble by default.',
+  stop: '<strong>stopPropagation()</strong> — prevents the event from traveling further up or down the DOM. Other listeners on the same element still fire.',
+  stopImmediate: '<strong>stopImmediatePropagation()</strong> — halts propagation AND prevents any other listeners on the same element from running.',
+  once: '<strong>once: true</strong> — the listener auto-removes itself after firing once. Subsequent events are ignored.',
+  passive: '<strong>passive: true</strong> — tells the browser the listener won\'t call <code>preventDefault()</code>, enabling scroll performance optimisations.',
+  prevent: '<strong>preventDefault()</strong> — cancels the default browser action (e.g. form submit, link navigation). Does not stop propagation.',
+};
+
+function updateInfo() {
+  const active = Object.keys(state).filter(k => state[k] && infoMap[k]);
+  const panel = document.getElementById('info-panel');
+  if (active.length === 0) {
+    panel.innerHTML = '<strong>How it works</strong><br>Events travel in 3 phases: <code>capture</code> ↓ from window → target, then <code>target</code> phase, then <code>bubble</code> ↑ back up. Toggle options above to explore each feature.';
+  } else {
+    panel.innerHTML = infoMap[active[active.length - 1]];
+  }
+  // keep code view in sync if visible
+  if (document.getElementById('pane-code').classList.contains('visible')) renderCodeView();
+}
+
+// ── Speed control ─────────────────────────────────────────────
+document.getElementById('speed').addEventListener('input', function() {
+  document.getElementById('speed-val').textContent = this.value + 'ms';
+});
+
+// ── Event type change ─────────────────────────────────────────
+document.getElementById('evt-type-select').addEventListener('change', function() {
+  updateListenerTags();
+  clearLog();
+  const val = this.value;
+  if (val.includes('focus') || val === 'focus') {
+    if (state.bubble) toggle('bubble');
+  }
+  if (document.getElementById('pane-code').classList.contains('visible')) renderCodeView();
+});
+
+// ── Keyboard shortcut: Space = fire ───────────────────────────
+document.addEventListener('keydown', e => {
+  if (e.code === 'Space' && e.target.tagName !== 'SELECT' && e.target.tagName !== 'INPUT') {
+    e.preventDefault();
+    fireEvent();
+  }
+  if (e.code === 'KeyC' && e.target.tagName !== 'SELECT' && e.target.tagName !== 'INPUT') {
+    clearLog();
+  }
+});
+
+// ── Tab switching ─────────────────────────────────────────────
+function switchTab(t) {
+  document.getElementById('tab-log').classList.toggle('active', t === 'log');
+  document.getElementById('tab-code').classList.toggle('active', t === 'code');
+  document.getElementById('pane-log').style.display = t === 'log' ? 'flex' : 'none';
+  const codePane = document.getElementById('pane-code');
+  codePane.classList.toggle('visible', t === 'code');
+  if (t === 'code') renderCodeView();
+}
+
+// ── Code generation ───────────────────────────────────────────
+function renderCodeView() {
+  const pane = document.getElementById('pane-code');
+  const ev = eventType();
+  const canBubble = !['focus','blur','mouseenter','mouseleave'].includes(ev);
+
+  const blocks = [];
+
+  // 1. Capture block
+  if (state.capture) {
+    const opts = buildOpts({ capture: true });
+    blocks.push({
+      label: 'Capture phase', badgeText: 'ACTIVE', badgeColor: 'var(--capture)', badgeBg: 'rgba(245,166,35,0.15)',
+      code: buildListenerCode(ev, opts, 'window → document → html → body → div', 'capture'),
+      comment: `Fires <span class="tbo">top-down</span>: window first, button last`
+    });
+  } else {
+    blocks.push({
+      label: 'Capture phase', badgeText: 'OFF', badgeColor: 'var(--muted)', badgeBg: 'transparent',
+      code: buildListenerCode(ev, { capture: true }, 'window → document → html → body → div', 'capture', true),
+      comment: `Toggle <span class="tbo">Capture</span> to enable`
+    });
+  }
+
+  // 2. Target block (always shown)
+  blocks.push({
+    label: 'Target phase', badgeText: 'ALWAYS', badgeColor: 'var(--target)', badgeBg: 'rgba(78,205,196,0.15)',
+    code: buildTargetCode(ev),
+    comment: `The <span class="ts2">&lt;button&gt;</span> is the event target — always fires`
+  });
+
+  // 3. Bubble block
+  if (!canBubble) {
+    blocks.push({
+      label: 'Bubble phase', badgeText: `${ev} doesn't bubble`, badgeColor: 'var(--muted)', badgeBg: 'transparent',
+      code: buildListenerCode(ev, {}, 'div → body → html → document → window', 'bubble', true),
+      comment: `<span class="tc">// "${ev}" does not bubble — use "focusin" instead</span>`
+    });
+  } else if (state.bubble) {
+    const opts = buildOpts({ capture: false });
+    blocks.push({
+      label: 'Bubble phase', badgeText: 'ACTIVE', badgeColor: 'var(--bubble)', badgeBg: 'rgba(247,79,122,0.15)',
+      code: buildListenerCode(ev, opts, 'div → body → html → document → window', 'bubble'),
+      comment: `Fires <span class="tbf">bottom-up</span>: button first, window last`
+    });
+  } else {
+    blocks.push({
+      label: 'Bubble phase', badgeText: 'OFF', badgeColor: 'var(--muted)', badgeBg: 'transparent',
+      code: buildListenerCode(ev, {}, 'div → body → html → document → window', 'bubble', true),
+      comment: `Toggle <span class="tbf">Bubble</span> to enable`
+    });
+  }
+
+  // 4. stopPropagation
+  if (state.stop || state.stopImmediate) {
+    const fn = state.stopImmediate ? 'stopImmediatePropagation' : 'stopPropagation';
+    blocks.push({
+      label: state.stopImmediate ? 'stopImmediatePropagation' : 'stopPropagation',
+      badgeText: 'ACTIVE', badgeColor: 'var(--stop)', badgeBg: 'rgba(255,107,53,0.15)',
+      code: `<span class="tc">// Inside the button's listener:</span>
+<span class="tf">button</span>.<span class="tk">addEventListener</span>(<span class="ts2">'${ev}'</span>, (<span class="tk">e</span>) <span class="tk">=></span> {
+  e.<span class="tst">${fn}</span>();
+  <span class="tc">// ${state.stopImmediate ? 'Stops propagation + blocks other listeners on same element' : 'Stops propagation; other listeners on this element still run'}</span>
+});`,
+      comment: state.stopImmediate
+        ? `Halts propagation <span class="tst">and</span> blocks other same-element listeners`
+        : `Halts propagation; <span class="tbo">same-element</span> listeners still fire`
+    });
+  }
+
+  // 5. once
+  if (state.once) {
+    blocks.push({
+      label: 'once option', badgeText: 'ACTIVE', badgeColor: 'var(--once)', badgeBg: 'rgba(168,224,99,0.15)',
+      code: `<span class="tf">button</span>.<span class="tk">addEventListener</span>(<span class="ts2">'${ev}'</span>, handler, {
+  <span class="ton">once</span>: <span class="tbo">true</span>      <span class="tc">// auto-removed after first call</span>
+});
+
+<span class="tc">// Equivalent to removing it manually:</span>
+<span class="tk">function</span> <span class="tf">handler</span>(e) {
+  <span class="tc">// ... do work ...</span>
+  <span class="tf">button</span>.<span class="tk">removeEventListener</span>(<span class="ts2">'${ev}'</span>, <span class="tf">handler</span>);
+}`,
+      comment: `Listener fires <span class="ton">once</span> then removes itself automatically`
+    });
+  }
+
+  // 6. passive
+  if (state.passive) {
+    blocks.push({
+      label: 'passive option', badgeText: 'ACTIVE', badgeColor: 'var(--passive)', badgeBg: 'rgba(192,132,252,0.15)',
+      code: `<span class="tf">button</span>.<span class="tk">addEventListener</span>(<span class="ts2">'${ev}'</span>, handler, {
+  <span class="tpa">passive</span>: <span class="tbo">true</span>    <span class="tc">// browser hint: no preventDefault()</span>
+});
+
+<span class="tc">// Browser can optimise scrolling/touch performance.</span>
+<span class="tc">// Calling e.preventDefault() inside will be ignored</span>
+<span class="tc">// (and throw a warning in DevTools).</span>`,
+      comment: `Hints to browser: <span class="tpa">no preventDefault()</span> — enables scroll optimisations`
+    });
+  }
+
+  // 7. preventDefault
+  if (state.prevent) {
+    blocks.push({
+      label: 'preventDefault', badgeText: 'ACTIVE', badgeColor: 'var(--accent)', badgeBg: 'rgba(124,106,247,0.15)',
+      code: `<span class="tf">button</span>.<span class="tk">addEventListener</span>(<span class="ts2">'${ev}'</span>, (<span class="tk">e</span>) <span class="tk">=></span> {
+  e.<span class="tpr">preventDefault</span>();
+  <span class="tc">// Cancels the browser's default action.</span>
+  <span class="tc">// e.g. stops form submit, link navigation.</span>
+  <span class="tc">// Does NOT stop event propagation.</span>
+});`,
+      comment: `Cancels default browser action; <span class="tpr">propagation continues</span> normally`
+    });
+  }
+
+  // 8. Full combined snippet
+  blocks.push({
+    label: 'Combined — current setup',
+    badgeText: 'FULL EXAMPLE', badgeColor: 'var(--accent2)', badgeBg: 'rgba(94,158,245,0.1)',
+    code: buildFullExample(ev, canBubble),
+    comment: `All active options combined into one working snippet`
+  });
+
+  pane.innerHTML = blocks.map(b => `
+    <div class="code-block">
+      <div class="code-block-header">
+        <span class="cb-label">${b.label}</span>
+        <span class="cb-badge" style="background:${b.badgeBg};color:${b.badgeColor};border:1px solid ${b.badgeColor}">${b.badgeText}</span>
+      </div>
+      <pre>${b.code}</pre>
+      <div style="padding:6px 14px 10px;font-family:var(--mono);font-size:10px;color:var(--muted);border-top:1px solid var(--border)">${b.comment}</div>
+    </div>
+  `).join('');
+}
+
+function buildOpts(base) {
+  const o = { ...base };
+  if (state.once)    o.once    = true;
+  if (state.passive) o.passive = true;
+  return o;
+}
+
+function buildListenerCode(ev, opts, pathLabel, phase, dimmed = false) {
+  const dim = s => dimmed ? `<span class="tdim">${s}</span>` : s;
+  const d = (s, cls) => dimmed ? `<span class="tdim">${s}</span>` : `<span class="${cls}">${s}</span>`;
+
+  const optLines = Object.entries(opts).map(([k, v]) => {
+    let valCls = v === true ? 'tbo' : 'tbf';
+    let keyCls = k === 'capture' ? (phase === 'capture' ? 'tk' : 'tdim') : (k === 'once' ? 'ton' : k === 'passive' ? 'tpa' : 'tk');
+    return `  ${dim(`<span class="${keyCls}">${k}</span>`)}: ${dim(`<span class="${valCls}">${v}</span>`)},`;
+  });
+
+  const optsStr = optLines.length
+    ? ` {\n${optLines.join('\n')}\n}`
+    : '';
+
+  const stopLine = (state.stop || state.stopImmediate) && !dimmed && phase === 'bubble'
+    ? `\n  e.<span class="tst">${state.stopImmediate ? 'stopImmediatePropagation' : 'stopPropagation'}</span>();`
+    : '';
+
+  const preventLine = state.prevent && !dimmed && phase === 'capture'
+    ? `\n  e.<span class="tpr">preventDefault</span>();`
+    : '';
+
+  return `<span class="tc">// ${pathLabel}</span>
+[<span class="ts2">window</span>, <span class="ts2">document</span>, <span class="ts2">htmlEl</span>, <span class="ts2">body</span>, <span class="ts2">div</span>]
+  .forEach(el => el.<span class="tk">addEventListener</span>(<span class="ts2">'${ev}'</span>, (<span class="tk">e</span>) <span class="tk">=></span> {
+    console.<span class="tf">log</span>(<span class="ts2">\`[\${e.currentTarget.nodeName}]\`</span>);${stopLine}${preventLine}
+  }${optsStr ? ', ' + optsStr.trim() : ''}));`;
+}
+
+function buildTargetCode(ev) {
+  const extraLines = [];
+  if (state.prevent) extraLines.push(`  e.<span class="tpr">preventDefault</span>();`);
+  if (state.stop || state.stopImmediate) {
+    extraLines.push(`  e.<span class="tst">${state.stopImmediate ? 'stopImmediatePropagation' : 'stopPropagation'}</span>();`);
+  }
+  const onceOpt = state.once ? `, { <span class="ton">once</span>: <span class="tbo">true</span> }` : '';
+  const passiveOpt = !state.once && state.passive ? `, { <span class="tpa">passive</span>: <span class="tbo">true</span> }` : '';
+  const combined = state.once && state.passive ? `, { <span class="ton">once</span>: <span class="tbo">true</span>, <span class="tpa">passive</span>: <span class="tbo">true</span> }` : (onceOpt || passiveOpt);
+  return `<span class="tc">// Target — always fires regardless of phase settings</span>
+<span class="tf">button</span>.<span class="tk">addEventListener</span>(<span class="ts2">'${ev}'</span>, (<span class="tk">e</span>) <span class="tk">=></span> {
+  console.<span class="tf">log</span>(<span class="ts2">'[TARGET]'</span>, e.<span class="tk">type</span>);${extraLines.map(l => '\n' + l).join('')}
+}${combined});`;
+}
+
+function buildFullExample(ev, canBubble) {
+  const optObj = {};
+  if (state.capture) optObj.capture = true;
+  if (state.once)    optObj.once    = true;
+  if (state.passive) optObj.passive = true;
+
+  const optStr = Object.keys(optObj).length
+    ? '{\n' + Object.entries(optObj).map(([k,v]) => {
+        const cls = k==='capture'?'tk':k==='once'?'ton':'tpa';
+        return `    <span class="${cls}">${k}</span>: <span class="tbo">${v}</span>,`;
+      }).join('\n') + '\n  }'
+    : 'false';
+
+  const stopFn = state.stopImmediate ? 'stopImmediatePropagation' : state.stop ? 'stopPropagation' : null;
+  const stopLine = stopFn ? `\n  e.<span class="tst">${stopFn}</span>(); <span class="tc">// halt propagation</span>` : '';
+  const preventLine = state.prevent ? `\n  e.<span class="tpr">preventDefault</span>(); <span class="tc">// cancel default action</span>` : '';
+
+  const bubbleSection = canBubble && state.bubble
+    ? `\n\n<span class="tc">// Bubble phase — ancestors, bottom-up</span>
+[<span class="ts2">div</span>, <span class="ts2">body</span>, <span class="ts2">htmlEl</span>, <span class="ts2">document</span>, <span class="ts2">window</span>]
+  .forEach(el => el.<span class="tk">addEventListener</span>(<span class="ts2">'${ev}'</span>, (<span class="tk">e</span>) <span class="tk">=></span> {
+    console.<span class="tf">log</span>(<span class="ts2">\`[BUBBLE \${e.currentTarget.nodeName}]\`</span>);
+  }));`
+    : `\n\n<span class="tc">// Bubble phase: ${!canBubble ? `"${ev}" does not bubble` : 'disabled'}</span>`;
+
+  const captureSection = state.capture
+    ? `<span class="tc">// Capture phase — ancestors, top-down</span>
+[<span class="ts2">window</span>, <span class="ts2">document</span>, <span class="ts2">htmlEl</span>, <span class="ts2">body</span>, <span class="ts2">div</span>]
+  .forEach(el => el.<span class="tk">addEventListener</span>(<span class="ts2">'${ev}'</span>, (<span class="tk">e</span>) <span class="tk">=></span> {
+    console.<span class="tf">log</span>(<span class="ts2">\`[CAPTURE \${e.currentTarget.nodeName}]\`</span>);
+  }, { <span class="tk">capture</span>: <span class="tbo">true</span> }));`
+    : `<span class="tc">// Capture phase: disabled</span>`;
+
+  return `${captureSection}
+
+<span class="tc">// Target element</span>
+<span class="tf">button</span>.<span class="tk">addEventListener</span>(<span class="ts2">'${ev}'</span>, (<span class="tk">e</span>) <span class="tk">=></span> {
+  console.<span class="tf">log</span>(<span class="ts2">'[TARGET]'</span>);${stopLine}${preventLine}
+}, ${optStr});${bubbleSection}`;
+}
+
+// ── Init ──────────────────────────────────────────────────────
+updateButtons();
+updateListenerTags();
+updateInfo();
+</script>
+</body>
+</html>
